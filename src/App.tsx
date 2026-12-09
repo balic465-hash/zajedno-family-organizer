@@ -48,7 +48,7 @@ const formatDate = (value: string) => {
 const friendlyError = (error: unknown) =>
   error instanceof Error ? error.message : 'Došlo je do greške. Pokušaj ponovo.';
 
-function App() {
+function ConnectedApp() {
   const [user, setUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [household, setHousehold] = useState<Household | null>(null);
@@ -341,6 +341,199 @@ function App() {
       {dialog && <EntryDialog kind={dialog.kind} entry={dialog.entry} members={members} onClose={() => setDialog(null)} onSave={(payload) => submitEntry(dialog.kind, payload, dialog.entry)} />}
     </div>
   );
+}
+
+function addDaysISO(days: number) {
+  const date = new Date();
+  date.setDate(date.getDate() + days);
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+  return local.toISOString().slice(0, 10);
+}
+
+type DemoData = {
+  items: ShoppingItem[];
+  appointments: Appointment[];
+  tasks: Task[];
+  members: Member[];
+};
+
+const demoHousehold: Household = {
+  id: 'local-household',
+  name: 'Naša porodica',
+  invite_code: '',
+};
+
+function makeDemoId() {
+  return globalThis.crypto?.randomUUID?.() || 'local-' + Date.now() + '-' + Math.random().toString(16).slice(2);
+}
+
+function createStarterData(): DemoData {
+  const createdAt = new Date().toISOString();
+  return {
+    items: [
+      { id: 'starter-item-bread', household_id: demoHousehold.id, name: 'Hljeb', quantity: '1 kom', is_bought: false, created_at: createdAt, created_by: 'local-self' },
+      { id: 'starter-item-milk', household_id: demoHousehold.id, name: 'Mlijeko', quantity: '2 l', is_bought: false, created_at: createdAt, created_by: 'local-self' },
+      { id: 'starter-item-apples', household_id: demoHousehold.id, name: 'Jabuke', quantity: '1 kg', is_bought: true, created_at: createdAt, created_by: 'local-self' },
+    ],
+    appointments: [
+      { id: 'starter-appointment-walk', household_id: demoHousehold.id, title: 'Porodična šetnja', starts_on: addDaysISO(2), starts_at: '10:00', assigned_to: null, created_at: createdAt },
+      { id: 'starter-appointment-plan', household_id: demoHousehold.id, title: 'Dogovor za vikend', starts_on: addDaysISO(4), starts_at: '18:00', assigned_to: 'local-member', created_at: createdAt },
+    ],
+    tasks: [
+      { id: 'starter-task-shop', household_id: demoHousehold.id, title: 'Dopuniti listu za kupovinu', due_on: addDaysISO(1), assigned_to: 'local-member', is_done: false, created_at: createdAt },
+      { id: 'starter-task-calendar', household_id: demoHousehold.id, title: 'Pregledati porodični kalendar', due_on: null, assigned_to: null, is_done: false, created_at: createdAt },
+    ],
+    members: [
+      { id: 'local-self', name: 'Ja', role: 'owner' },
+      { id: 'local-member', name: 'Član porodice', role: 'member' },
+    ],
+  };
+}
+
+function readDemoData(): DemoData {
+  try {
+    const saved = window.localStorage.getItem('zajedno-local-demo-v1');
+    if (saved) {
+      const parsed = JSON.parse(saved) as Partial<DemoData>;
+      if (Array.isArray(parsed.items) && Array.isArray(parsed.appointments) && Array.isArray(parsed.tasks) && Array.isArray(parsed.members)) {
+        return parsed as DemoData;
+      }
+    }
+  } catch {
+    // Invalid local demo data is replaced with the starter example.
+  }
+  return createStarterData();
+}
+
+function App() {
+  if (!isSupabaseConfigured || !supabase) return <LocalDemoApp />;
+  return <ConnectedApp />;
+}
+
+function LocalDemoApp() {
+  const [data, setData] = useState<DemoData>(() => readDemoData());
+  const [tab, setTab] = useState<Tab>('home');
+  const [notice, setNotice] = useState('');
+  const [dialog, setDialog] = useState<{ kind: EntryKind; entry?: Entry } | null>(null);
+  const items = data.items;
+  const appointments = data.appointments.filter((item) => item.starts_on >= todayISO()).sort((a, b) => a.starts_on.localeCompare(b.starts_on) || (a.starts_at || '').localeCompare(b.starts_at || ''));
+  const tasks = data.tasks;
+  const members = data.members;
+  const showNotice = (message: string) => {
+    setNotice(message);
+    window.setTimeout(() => setNotice(''), 2600);
+  };
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('zajedno-local-demo-v1', JSON.stringify(data));
+    } catch {
+      setNotice('Preglednik nije mogao sačuvati promjene.');
+    }
+  }, [data]);
+
+  const memberName = (id: string | null) => members.find((member) => member.id === id)?.name ?? '';
+  const openItems = items.filter((item) => !item.is_bought);
+  const pendingTasks = tasks.filter((task) => !task.is_done);
+
+  const saveEntry = async (kind: EntryKind, payload: Record<string, string | boolean | null>, entry?: Entry) => {
+    const now = new Date().toISOString();
+    setData((current) => {
+      if (kind === 'shopping') {
+        if (entry) return { ...current, items: current.items.map((item) => item.id === entry.id ? { ...item, name: String(payload.name || '').trim(), quantity: String(payload.quantity || '').trim() || null } : item) };
+        const item: ShoppingItem = { id: makeDemoId(), household_id: demoHousehold.id, name: String(payload.name || '').trim(), quantity: String(payload.quantity || '').trim() || null, is_bought: false, created_at: now, created_by: 'local-self' };
+        return { ...current, items: [item, ...current.items] };
+      }
+      if (kind === 'appointment') {
+        const value = { title: String(payload.title || '').trim(), starts_on: String(payload.starts_on || ''), starts_at: String(payload.starts_at || '') || null, assigned_to: String(payload.assigned_to || '') || null };
+        if (entry) return { ...current, appointments: current.appointments.map((item) => item.id === entry.id ? { ...item, ...value } : item) };
+        const appointment: Appointment = { id: makeDemoId(), household_id: demoHousehold.id, ...value, created_at: now };
+        return { ...current, appointments: [...current.appointments, appointment] };
+      }
+      const value = { title: String(payload.title || '').trim(), due_on: String(payload.due_on || '') || null, assigned_to: String(payload.assigned_to || '') || null };
+      if (entry) return { ...current, tasks: current.tasks.map((item) => item.id === entry.id ? { ...item, ...value } : item) };
+      const task: Task = { id: makeDemoId(), household_id: demoHousehold.id, ...value, is_done: false, created_at: now };
+      return { ...current, tasks: [task, ...current.tasks] };
+    });
+    setDialog(null);
+    showNotice(entry ? 'Izmjene su sačuvane na ovom uređaju.' : 'Dodano je na ovom uređaju.');
+  };
+
+  const deleteEntry = (kind: EntryKind, id: string) => {
+    if (!window.confirm('Želiš li obrisati ovu stavku?')) return;
+    setData((current) => kind === 'shopping'
+      ? { ...current, items: current.items.filter((item) => item.id !== id) }
+      : kind === 'appointment'
+        ? { ...current, appointments: current.appointments.filter((item) => item.id !== id) }
+        : { ...current, tasks: current.tasks.filter((item) => item.id !== id) });
+    showNotice('Stavka je obrisana.');
+  };
+
+  const toggleShopping = (item: ShoppingItem) => setData((current) => ({
+    ...current, items: current.items.map((row) => row.id === item.id ? { ...row, is_bought: !row.is_bought } : row),
+  }));
+  const toggleTask = (task: Task) => setData((current) => ({
+    ...current, tasks: current.tasks.map((row) => row.id === task.id ? { ...row, is_done: !row.is_done } : row),
+  }));
+  const resetDemo = () => {
+    if (!window.confirm('Vrati početne demo podatke? Sve lokalne izmjene će biti obrisane.')) return;
+    setData(createStarterData());
+    showNotice('Početni demo podaci su vraćeni.');
+  };
+
+  return (
+    <div className="app-shell local-app-shell">
+      <aside className="sidebar">
+        <Brand />
+        <div className="sidebar-family"><div className="family-avatar"><Home size={18} /></div><div><span>Lokalni primjer</span><strong>{demoHousehold.name}</strong></div></div>
+        <nav className="side-nav" aria-label="Glavna navigacija">
+          {nav.map((item) => <NavButton key={item.id} item={item} active={tab === item.id} onClick={() => setTab(item.id)} />)}
+        </nav>
+        <div className="sidebar-bottom">
+          <div className="privacy-note"><span className="privacy-dot" />Demo podaci se čuvaju samo u ovom pregledniku.</div>
+          <div className="local-account"><span className="account-avatar">L</span><span className="account-info"><strong>Lokalni pregled</strong><small>Bez prijave i interneta</small></span></div>
+        </div>
+      </aside>
+
+      <main className="main-area">
+        <header className="mobile-header">
+          <Brand compact />
+          <span className="mobile-local-badge">LOKALNO</span>
+        </header>
+        <div className="content-wrap">
+          <div className="page-topline">
+            <div><p className="eyebrow">{formatDate(todayISO())} · LOKALNI PREGLED</p><h1>{tabTitle(tab)}</h1></div>
+            {tab !== 'family' && <button className="button button-primary top-add" onClick={() => setDialog({ kind: tab === 'shopping' ? 'shopping' : tab === 'tasks' ? 'task' : 'appointment' })}><Plus size={18} />{tab === 'shopping' ? 'Dodaj namirnicu' : tab === 'tasks' ? 'Novi zadatak' : 'Novi termin'}</button>}
+          </div>
+          <div className="local-mode-banner"><span className="local-mode-icon"><AlertCircle size={18} /></span><div><strong>Radi lokalno — bez Supabase povezivanja</strong><span>Možeš sve isprobati. Promjene se čuvaju samo u ovom pregledniku i ne sinhronizuju se s drugim uređajima.</span></div><span className="local-pill">DEMO</span></div>
+          {notice && <div className="toast"><CheckCircle2 size={17} />{notice}</div>}
+          {tab === 'home' && <HomeView household={demoHousehold} appointments={appointments.slice(0, 3)} items={openItems} tasks={pendingTasks} memberName={memberName} onNavigate={setTab} onAdd={(kind) => setDialog({ kind })} />}
+          {tab === 'calendar' && <CalendarView appointments={appointments} memberName={memberName} onAdd={() => setDialog({ kind: 'appointment' })} onEdit={(entry) => setDialog({ kind: 'appointment', entry })} onDelete={(id) => deleteEntry('appointment', id)} />}
+          {tab === 'shopping' && <ShoppingView items={items} onAdd={() => setDialog({ kind: 'shopping' })} onEdit={(entry) => setDialog({ kind: 'shopping', entry })} onDelete={(id) => deleteEntry('shopping', id)} onToggle={toggleShopping} />}
+          {tab === 'tasks' && <TasksView tasks={tasks} memberName={memberName} onAdd={() => setDialog({ kind: 'task' })} onEdit={(entry) => setDialog({ kind: 'task', entry })} onDelete={(id) => deleteEntry('task', id)} onToggle={toggleTask} />}
+          {tab === 'family' && <LocalFamilyView data={data} onReset={resetDemo} />}
+        </div>
+      </main>
+
+      <nav className="bottom-nav" aria-label="Navigacija">
+        {nav.map((item) => <NavButton key={item.id} item={item} active={tab === item.id} onClick={() => setTab(item.id)} compact />)}
+      </nav>
+      {dialog && <EntryDialog kind={dialog.kind} entry={dialog.entry} members={members} onClose={() => setDialog(null)} onSave={(payload) => saveEntry(dialog.kind, payload, dialog.entry)} />}
+    </div>
+  );
+}
+
+function LocalFamilyView({ data, onReset }: { data: DemoData; onReset: () => void }) {
+  return <div className="family-page">
+    <section className="family-hero"><div className="family-hero-icon"><Users size={24} /></div><div><span className="eyebrow">Demo prostor</span><h2>{demoHousehold.name}</h2><p>Ovo je lokalni prikaz za isprobavanje izgleda i funkcija aplikacije.</p></div></section>
+    <div className="family-columns">
+      <section className="surface-card family-members-card"><div className="section-head"><div><h3>Primjer članova</h3><p>Ova imena su samo demo podaci.</p></div></div>
+        <div className="member-list">{data.members.map((member, index) => <div className="member-row" key={member.id}><span className={'member-avatar member-color-' + (index % 4)}>{member.name.slice(0, 1).toUpperCase()}</span><div><strong>{member.name}</strong><span>{member.role === 'owner' ? 'Vlasnik demo prostora' : 'Član porodice'}</span></div>{member.role === 'owner' && <span className="member-badge">DEMO</span>}</div>)}</div>
+      </section>
+      <section className="surface-card invite-card local-info-card"><span className="invite-icon"><Home size={20} /></span><h3>Kako radi ovaj pregled?</h3><p>Ne trebaš praviti račun niti povezivati Supabase. Dodaj i mijenjaj stavke, termine i zadatke da vidiš kako aplikacija radi.</p><div className="local-info-box"><strong>Samo na ovom uređaju</strong><span>Podaci se čuvaju u pregledniku ovog računara. Drugi uređaji ih ne vide.</span></div><button className="button button-quiet reset-demo-button" onClick={onReset}><RefreshCw size={16} />Vrati početne demo podatke</button></section>
+    </div>
+    <div className="family-data-note"><span className="privacy-dot" /><div><strong>Za kasnije</strong><p>Kada budeš zadovoljan izgledom i funkcijama, možemo dodati online prijavu i sinhronizaciju za članove porodice.</p></div></div>
+  </div>;
 }
 
 function tabTitle(tab: Tab) {
