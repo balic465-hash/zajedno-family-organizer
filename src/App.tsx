@@ -4,7 +4,7 @@ import type { User } from '@supabase/supabase-js';
 import {
   CalendarDays, Check, CheckCircle2, ChevronRight, Circle, ClipboardList, Clock3,
   Copy, Home, ListChecks, LoaderCircle, LogOut, Plus, ShoppingBasket, Sparkles,
-  Users, X, Trash2, Pencil, ArrowRight, AlertCircle, RefreshCw, Mail,
+  Users, X, Trash2, Pencil, ArrowRight, AlertCircle, RefreshCw, Mail, ChevronLeft,
 } from 'lucide-react';
 import { isSupabaseConfigured, supabase } from './supabase';
 
@@ -14,7 +14,7 @@ type ShoppingItem = {
   is_bought: boolean; created_at: string; created_by: string;
 };
 type Appointment = {
-  id: string; household_id: string; title: string; starts_on: string;
+  id: string; household_id: string; title: string; starts_on: string; ends_on?: string | null;
   starts_at: string | null; assigned_to: string | null; created_at: string;
 };
 type Task = {
@@ -226,6 +226,7 @@ function ConnectedApp() {
           household_id: household.id,
           title: String(payload.title || '').trim(),
           starts_on: String(payload.starts_on || ''),
+          ends_on: String(payload.ends_on || payload.starts_on || ''),
           starts_at: String(payload.starts_at || '') || null,
           assigned_to: String(payload.assigned_to || '') || null,
           created_by: user.id,
@@ -289,7 +290,7 @@ function ConnectedApp() {
   const memberName = (id: string | null) => members.find((member) => member.id === id)?.name ?? '';
   const pendingTasks = useMemo(() => tasks.filter((task) => !task.is_done), [tasks]);
   const openItems = useMemo(() => items.filter((item) => !item.is_bought), [items]);
-  const upcoming = useMemo(() => appointments.filter((appointment) => appointment.starts_on >= todayISO()).slice(0, 3), [appointments]);
+  const upcoming = useMemo(() => appointments.filter((appointment) => (appointment.ends_on || appointment.starts_on) >= todayISO()).slice(0, 3), [appointments]);
 
   if (!isSupabaseConfigured || !db) return <SetupConfig />;
   if (authLoading) return <FullScreenLoading label="Učitavam aplikaciju…" />;
@@ -416,7 +417,7 @@ function LocalDemoApp() {
   const [notice, setNotice] = useState('');
   const [dialog, setDialog] = useState<{ kind: EntryKind; entry?: Entry } | null>(null);
   const items = data.items;
-  const appointments = data.appointments.filter((item) => item.starts_on >= todayISO()).sort((a, b) => a.starts_on.localeCompare(b.starts_on) || (a.starts_at || '').localeCompare(b.starts_at || ''));
+  const appointments = data.appointments.filter((item) => (item.ends_on || item.starts_on) >= todayISO()).sort((a, b) => a.starts_on.localeCompare(b.starts_on) || (a.starts_at || '').localeCompare(b.starts_at || ''));
   const tasks = data.tasks;
   const members = data.members;
   const showNotice = (message: string) => {
@@ -445,7 +446,7 @@ function LocalDemoApp() {
         return { ...current, items: [item, ...current.items] };
       }
       if (kind === 'appointment') {
-        const value = { title: String(payload.title || '').trim(), starts_on: String(payload.starts_on || ''), starts_at: String(payload.starts_at || '') || null, assigned_to: String(payload.assigned_to || '') || null };
+        const value = { title: String(payload.title || '').trim(), starts_on: String(payload.starts_on || ''), ends_on: String(payload.ends_on || payload.starts_on || ''), starts_at: String(payload.starts_at || '') || null, assigned_to: String(payload.assigned_to || '') || null };
         if (entry) return { ...current, appointments: current.appointments.map((item) => item.id === entry.id ? { ...item, ...value } : item) };
         const appointment: Appointment = { id: makeDemoId(), household_id: demoHousehold.id, ...value, created_at: now };
         return { ...current, appointments: [...current.appointments, appointment] };
@@ -541,7 +542,7 @@ function tabTitle(tab: Tab) {
 }
 
 function Brand({ compact = false }: { compact?: boolean }) {
-  return <div className={'brand' + (compact ? ' brand-compact' : '')}><div className="brand-mark"><Sparkles size={20} strokeWidth={2.2} /></div><span>Zajedno</span></div>;
+  return <div className={'brand' + (compact ? ' brand-compact' : '')}><div className="brand-mark"><span className="brand-heart">♥</span><span className="brand-person brand-person-one" /><span className="brand-person brand-person-two" /></div><span>Zajedno</span></div>;
 }
 
 function NavButton({ item, active, onClick, compact = false }: { item: typeof nav[number]; active: boolean; onClick: () => void; compact?: boolean }) {
@@ -672,9 +673,27 @@ function CalendarView({ appointments, memberName, onAdd, onEdit, onDelete }: {
   appointments: Appointment[]; memberName: (id: string | null) => string;
   onAdd: () => void; onEdit: (entry: Appointment) => void; onDelete: (id: string) => void;
 }) {
+  const [month, setMonth] = useState(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), 1);
+  });
+  const [selectedDate, setSelectedDate] = useState(todayISO());
+  const monthStart = new Date(month.getFullYear(), month.getMonth(), 1);
+  const firstDay = (monthStart.getDay() + 6) % 7;
+  const dayCount = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
+  const dateKey = (day: number) => `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  const dateAppointments = (date: string) => appointments.filter((event) => event.starts_on <= date && (event.ends_on || event.starts_on) >= date);
+  const selectedEvents = dateAppointments(selectedDate).sort((a,b) => (a.starts_at || '').localeCompare(b.starts_at || ''));
+  const monthEvents = appointments.filter((event) => event.starts_on <= dateKey(dayCount) && (event.ends_on || event.starts_on) >= dateKey(1));
+  const weekdays = ['Pon', 'Uto', 'Sri', 'Čet', 'Pet', 'Sub', 'Ned'];
+  const shiftMonth = (amount: number) => setMonth((current) => new Date(current.getFullYear(), current.getMonth() + amount, 1));
   return <section className="surface-card list-page">
-    <div className="list-intro"><div><span className="eyebrow">Vaši zajednički planovi</span><h2>Šta nas čeka?</h2><p>Predstojeći termini koje vidi cijela porodica.</p></div><button className="button button-primary" onClick={onAdd}><Plus size={17} />Dodaj termin</button></div>
-    {appointments.length ? <div className="event-list">{appointments.map((event) => <article className="event-row" key={event.id}><DateTile date={event.starts_on} /><div className="event-info"><strong>{event.title}</strong><span><Clock3 size={14} />{event.starts_at || 'Vrijeme nije navedeno'}{memberName(event.assigned_to) ? ' · ' + memberName(event.assigned_to) : ''}</span></div><div className="row-actions"><button onClick={() => onEdit(event)} aria-label="Uredi termin"><Pencil size={16} /></button><button onClick={() => onDelete(event.id)} aria-label="Obriši termin"><Trash2 size={16} /></button></div></article>)}</div> : <EmptyState icon={<CalendarDays size={21} />} title="Nema predstojećih termina" text="Dodaj prvi termin i svi članovi porodice će ga vidjeti." action="Dodaj termin" onClick={onAdd} />}
+    <div className="calendar-heading"><div><span className="eyebrow">Porodični planovi</span><h2>Kalendar</h2><p>{monthEvents.length} {monthEvents.length === 1 ? 'termin u ovom mjesecu' : 'termina u ovom mjesecu'}</p></div><button className="button button-primary" onClick={onAdd}><Plus size={17} />Dodaj termin</button></div>
+    <div className="calendar-panel"><div className="calendar-month-bar"><button className="icon-button" onClick={() => shiftMonth(-1)} aria-label="Prethodni mjesec"><ChevronLeft size={19} /></button><strong>{month.toLocaleDateString('bs-BA', { month: 'long', year: 'numeric' })}</strong><button className="icon-button" onClick={() => shiftMonth(1)} aria-label="Sljedeći mjesec"><ChevronRight size={19} /></button><button className="calendar-today" onClick={() => { const now = new Date(); setMonth(new Date(now.getFullYear(), now.getMonth(), 1)); setSelectedDate(todayISO()); }}>Danas</button></div>
+      <div className="calendar-grid">{weekdays.map((day) => <span className="calendar-weekday" key={day}>{day}</span>)}{Array.from({ length: firstDay }, (_, index) => <span className="calendar-blank" key={'blank-' + index} />)}{Array.from({ length: dayCount }, (_, index) => { const day = index + 1; const key = dateKey(day); const events = dateAppointments(key); return <button key={key} className={'calendar-day' + (key === selectedDate ? ' selected' : '') + (key === todayISO() ? ' is-today' : '')} onClick={() => setSelectedDate(key)} aria-label={`${day} ${month.toLocaleDateString('bs-BA', { month: 'long' })}, ${events.length} termina`}><span>{day}</span>{events.length > 0 && <i className="calendar-dots">{events.slice(0, 3).map((event) => <b key={event.id} />)}</i>}</button>; })}{Array.from({ length: (7 - ((firstDay + dayCount) % 7)) % 7 }, (_, index) => <span className="calendar-blank" key={'tail-' + index} />)}</div>
+    </div>
+    <div className="selected-date-heading"><div><strong>{new Date(selectedDate + 'T12:00:00').toLocaleDateString('bs-BA', { weekday: 'long', day: 'numeric', month: 'long' })}</strong><span>{selectedEvents.length ? `${selectedEvents.length} ${selectedEvents.length === 1 ? 'termin' : 'termina'}` : 'Nema termina'}</span></div><button className="calendar-today" onClick={onAdd}><Plus size={15} />Dodaj</button></div>
+    {selectedEvents.length ? <div className="event-list">{selectedEvents.map((event) => <article className="event-row" key={event.id}><DateTile date={event.starts_on} /><div className="event-info"><strong>{event.title}</strong><span><Clock3 size={14} />{event.starts_at || 'Vrijeme nije navedeno'}{event.ends_on && event.ends_on !== event.starts_on ? ` · do ${formatDate(event.ends_on)}` : ''}{memberName(event.assigned_to) ? ' · ' + memberName(event.assigned_to) : ''}</span></div><div className="row-actions"><button onClick={() => onEdit(event)} aria-label="Uredi termin"><Pencil size={16} /></button><button onClick={() => onDelete(event.id)} aria-label="Obriši termin"><Trash2 size={16} /></button></div></article>)}</div> : <EmptyState icon={<CalendarDays size={21} />} title="Nema termina za ovaj dan" text="Izaberi drugi dan ili dodaj novi termin." action="Dodaj termin" onClick={onAdd} />}
   </section>;
 }
 
@@ -738,6 +757,7 @@ function EntryDialog({ kind, entry, members, onClose, onSave }: {
   const [name, setName] = useState('');
   const [quantity, setQuantity] = useState('');
   const [date, setDate] = useState(todayISO());
+  const [endDate, setEndDate] = useState(todayISO());
   const [time, setTime] = useState('');
   const [assignedTo, setAssignedTo] = useState('');
   const [busy, setBusy] = useState(false);
@@ -747,7 +767,7 @@ function EntryDialog({ kind, entry, members, onClose, onSave }: {
       setName(item?.name || ''); setQuantity(item?.quantity || '');
     } else if (kind === 'appointment') {
       const item = entry as Appointment | undefined;
-      setName(item?.title || ''); setDate(item?.starts_on || todayISO()); setTime(item?.starts_at || ''); setAssignedTo(item?.assigned_to || '');
+      setName(item?.title || ''); setDate(item?.starts_on || todayISO()); setEndDate(item?.ends_on || item?.starts_on || todayISO()); setTime(item?.starts_at || ''); setAssignedTo(item?.assigned_to || '');
     } else {
       const item = entry as Task | undefined;
       setName(item?.title || ''); setDate(item?.due_on || ''); setAssignedTo(item?.assigned_to || '');
@@ -758,7 +778,7 @@ function EntryDialog({ kind, entry, members, onClose, onSave }: {
     event.preventDefault(); setBusy(true);
     try {
       if (kind === 'shopping') await onSave({ name, quantity });
-      else if (kind === 'appointment') await onSave({ title: name, starts_on: date, starts_at: time, assigned_to: assignedTo });
+      else if (kind === 'appointment') await onSave({ title: name, starts_on: date, ends_on: endDate, starts_at: time, assigned_to: assignedTo });
       else await onSave({ title: name, due_on: date, assigned_to: assignedTo });
     } finally { setBusy(false); }
   };
@@ -766,7 +786,7 @@ function EntryDialog({ kind, entry, members, onClose, onSave }: {
     <form className="modal-form" onSubmit={submit}>
       <label>{kind === 'shopping' ? 'Naziv stavke' : kind === 'appointment' ? 'Naziv termina' : 'Naziv zadatka'}<input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder={kind === 'shopping' ? 'Npr. mlijeko' : kind === 'appointment' ? 'Npr. Kontrola kod doktora' : 'Npr. Kupiti namirnice'} maxLength={100} required /></label>
       {kind === 'shopping' && <label>Količina ili kratka napomena <span className="optional">opcionalno</span><input value={quantity} onChange={(e) => setQuantity(e.target.value)} placeholder="Npr. 2 pakovanja" maxLength={60} /></label>}
-      {kind === 'appointment' && <div className="form-grid"><label>Datum<input type="date" value={date} onChange={(e) => setDate(e.target.value)} required /></label><label>Vrijeme <span className="optional">opcionalno</span><input type="time" value={time} onChange={(e) => setTime(e.target.value)} /></label></div>}
+      {kind === 'appointment' && <><label>Početni datum<input type="date" value={date} onChange={(e) => { setDate(e.target.value); if (endDate < e.target.value) setEndDate(e.target.value); }} required /></label><div className="appointment-duration"><span>Trajanje termina</span><div className="duration-options"><button type="button" className={endDate === date ? 'selected' : ''} onClick={() => setEndDate(date)}>Jedan dan</button><button type="button" className={endDate !== date ? 'selected' : ''} onClick={() => setEndDate(endDate === date ? addDaysISO(1) : endDate)}>Više dana</button></div></div>{endDate !== date && <label>Završni datum<input type="date" value={endDate} min={date} onChange={(e) => setEndDate(e.target.value)} required /></label>}<label>Vrijeme <span className="optional">opcionalno</span><input type="time" value={time} onChange={(e) => setTime(e.target.value)} /></label></>}
       {kind === 'task' && <label>Rok <span className="optional">opcionalno</span><input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>}
       {kind !== 'shopping' && <label>Dodijeli članu porodice <span className="optional">opcionalno</span><select value={assignedTo} onChange={(e) => setAssignedTo(e.target.value)}><option value="">Bez dodjele</option>{members.map((member) => <option value={member.id} key={member.id}>{member.name}</option>)}</select></label>}
       <div className="modal-actions"><button type="button" className="button button-quiet" onClick={onClose}>Odustani</button><button className="button button-primary" disabled={busy}>{busy ? <LoaderCircle className="spin" size={17} /> : <Check size={17} />}{entry ? 'Sačuvaj izmjene' : 'Dodaj'}</button></div>
