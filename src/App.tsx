@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { FormEvent, ReactNode } from 'react';
+import type { FormEvent, ReactNode, CSSProperties } from 'react';
 import type { User } from '@supabase/supabase-js';
 import {
   CalendarDays, Check, CheckCircle2, ChevronRight, Circle, ClipboardList, Clock3,
   Copy, Home, ListChecks, LoaderCircle, LogOut, Plus, ShoppingBasket, Sparkles,
-  Users, X, Trash2, Pencil, ArrowRight, AlertCircle, RefreshCw, Mail, ChevronLeft,
+  Users, X, Trash2, Pencil, ArrowRight, AlertCircle, RefreshCw, Mail, ChevronLeft, Settings, ImagePlus, Palette,
 } from 'lucide-react';
 import { isSupabaseConfigured, supabase } from './supabase';
 
-type Tab = 'home' | 'calendar' | 'shopping' | 'tasks' | 'family';
+type Tab = 'home' | 'calendar' | 'shopping' | 'tasks' | 'family' | 'settings';
 type ShoppingItem = {
   id: string; household_id: string; name: string; quantity: string | null;
   is_bought: boolean; created_at: string; created_by: string;
@@ -32,6 +32,7 @@ const nav: { id: Tab; label: string; icon: typeof Home }[] = [
   { id: 'shopping', label: 'Kupovina', icon: ShoppingBasket },
   { id: 'tasks', label: 'Zadaci', icon: ListChecks },
   { id: 'family', label: 'Porodica', icon: Users },
+  { id: 'settings', label: 'Postavke', icon: Settings },
 ];
 
 const todayISO = () => {
@@ -40,9 +41,13 @@ const todayISO = () => {
   return local.toISOString().slice(0, 10);
 };
 
+const defaultFamilyLogo = '/family-heart-logo.webp';
+
 const formatDate = (value: string) => {
   const date = new Date(value + 'T12:00:00');
-  return date.toLocaleDateString('bs-BA', { weekday: 'short', day: 'numeric', month: 'short' });
+  const weekdays = ['nedjelja', 'ponedjeljak', 'utorak', 'srijeda', 'četvrtak', 'petak', 'subota'];
+  const months = ['januar', 'februar', 'mart', 'april', 'maj', 'juni', 'juli', 'august', 'septembar', 'oktobar', 'novembar', 'decembar'];
+  return `${weekdays[date.getDay()]}, ${date.getDate()}. ${months[date.getMonth()]}`;
 };
 
 const friendlyError = (error: unknown) =>
@@ -61,6 +66,8 @@ function ConnectedApp() {
   const [members, setMembers] = useState<Member[]>([]);
   const [notice, setNotice] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
+  const [familyLogo, setFamilyLogo] = useState(() => localStorage.getItem('zajedno-family-logo') || defaultFamilyLogo);
+  const [familyColor, setFamilyColor] = useState(() => localStorage.getItem('zajedno-family-color') || '#7958d8');
   const [dialog, setDialog] = useState<{ kind: EntryKind; entry?: Entry } | null>(null);
   const db = supabase;
 
@@ -136,7 +143,7 @@ function ConnectedApp() {
     try {
       const [shoppingResult, appointmentResult, taskResult, memberResult] = await Promise.all([
         db.from('shopping_items').select('*').eq('household_id', householdId).order('is_bought', { ascending: true }).order('created_at', { ascending: false }),
-        db.from('appointments').select('*').eq('household_id', householdId).gte('starts_on', todayISO()).order('starts_on', { ascending: true }).order('starts_at', { ascending: true }),
+        db.from('appointments').select('*').eq('household_id', householdId).order('starts_on', { ascending: true }).order('starts_at', { ascending: true }),
         db.from('tasks').select('*').eq('household_id', householdId).order('is_done', { ascending: true }).order('due_on', { ascending: true, nullsFirst: false }).order('created_at', { ascending: false }),
         db.from('household_members').select('user_id, role, profiles(display_name)').eq('household_id', householdId),
       ]);
@@ -302,9 +309,9 @@ function ConnectedApp() {
   }
 
   return (
-    <div className="app-shell">
+    <div className="app-shell" style={{ '--purple': familyColor, '--purple-dark': familyColor } as CSSProperties}>
       <aside className="sidebar">
-        <Brand />
+        <Brand logo={familyLogo} />
         <div className="sidebar-family"><div className="family-avatar"><Home size={18} /></div><div><span>Porodični prostor</span><strong>{household.name}</strong></div></div>
         <nav className="side-nav" aria-label="Glavna navigacija">
           {nav.map((item) => <NavButton key={item.id} item={item} active={tab === item.id} onClick={() => setTab(item.id)} />)}
@@ -317,22 +324,23 @@ function ConnectedApp() {
 
       <main className="main-area">
         <header className="mobile-header">
-          <Brand compact />
+          <Brand compact logo={familyLogo} />
           <button className="mobile-user" onClick={handleSignOut} aria-label="Odjava">{(user.email?.[0] || 'P').toUpperCase()}</button>
         </header>
         <div className="content-wrap">
           <div className="page-topline">
             <div><p className="eyebrow">{formatDate(todayISO())}</p><h1>{tabTitle(tab)}</h1></div>
-            {tab !== 'family' && <button className="button button-primary top-add" onClick={() => setDialog({ kind: tab === 'shopping' ? 'shopping' : tab === 'tasks' ? 'task' : 'appointment' })}><Plus size={18} />{tab === 'shopping' ? 'Dodaj namirnicu' : tab === 'tasks' ? 'Novi zadatak' : 'Novi termin'}</button>}
+          {tab !== 'home' && tab !== 'family' && tab !== 'settings' && <button className="button button-primary top-add" onClick={() => setDialog({ kind: tab === 'shopping' ? 'shopping' : tab === 'tasks' ? 'task' : 'appointment' })}><Plus size={18} />{tab === 'shopping' ? 'Dodaj namirnicu' : tab === 'tasks' ? 'Novi zadatak' : 'Novi termin'}</button>}
           </div>
           {errorMessage && <div className="alert alert-error"><AlertCircle size={18} /><span>{errorMessage}</span><button onClick={() => household && void loadData(household.id)} aria-label="Pokušaj ponovo"><RefreshCw size={16} /></button></div>}
           {notice && <div className="toast"><CheckCircle2 size={17} />{notice}</div>}
           {dataLoading && <div className="sync-status"><span className="tiny-spinner" />Sinhronizujem podatke…</div>}
-          {tab === 'home' && <HomeView household={household} appointments={upcoming} items={openItems} tasks={pendingTasks} memberName={memberName} onNavigate={setTab} onAdd={(kind) => setDialog({ kind })} />}
+          {tab === 'home' && <HomeView appointments={upcoming} items={openItems} tasks={pendingTasks} memberName={memberName} onNavigate={setTab} onAdd={(kind) => setDialog({ kind })} />}
           {tab === 'calendar' && <CalendarView appointments={appointments} memberName={memberName} onAdd={() => setDialog({ kind: 'appointment' })} onEdit={(entry) => setDialog({ kind: 'appointment', entry })} onDelete={(id) => void deleteEntry('appointment', id)} />}
           {tab === 'shopping' && <ShoppingView items={items} onAdd={() => setDialog({ kind: 'shopping' })} onEdit={(entry) => setDialog({ kind: 'shopping', entry })} onDelete={(id) => void deleteEntry('shopping', id)} onToggle={(entry) => void toggleShopping(entry)} />}
           {tab === 'tasks' && <TasksView tasks={tasks} memberName={memberName} onAdd={() => setDialog({ kind: 'task' })} onEdit={(entry) => setDialog({ kind: 'task', entry })} onDelete={(id) => void deleteEntry('task', id)} onToggle={(entry) => void toggleTask(entry)} />}
           {tab === 'family' && <FamilyView household={household} members={members} email={user.email || ''} onSignOut={handleSignOut} onRefresh={() => void loadData(household.id)} />}
+          {tab === 'settings' && <SettingsView logo={familyLogo} color={familyColor} email={user.email || ''} onLogo={setFamilyLogo} onColor={setFamilyColor} onFamily={() => setTab('family')} onSignOut={handleSignOut} />}
         </div>
       </main>
 
@@ -415,6 +423,8 @@ function LocalDemoApp() {
   const [data, setData] = useState<DemoData>(() => readDemoData());
   const [tab, setTab] = useState<Tab>('home');
   const [notice, setNotice] = useState('');
+  const [familyLogo, setFamilyLogo] = useState(() => localStorage.getItem('zajedno-family-logo') || defaultFamilyLogo);
+  const [familyColor, setFamilyColor] = useState(() => localStorage.getItem('zajedno-family-color') || '#7958d8');
   const [dialog, setDialog] = useState<{ kind: EntryKind; entry?: Entry } | null>(null);
   const items = data.items;
   const appointments = data.appointments.filter((item) => (item.ends_on || item.starts_on) >= todayISO()).sort((a, b) => a.starts_on.localeCompare(b.starts_on) || (a.starts_at || '').localeCompare(b.starts_at || ''));
@@ -476,43 +486,38 @@ function LocalDemoApp() {
   const toggleTask = (task: Task) => setData((current) => ({
     ...current, tasks: current.tasks.map((row) => row.id === task.id ? { ...row, is_done: !row.is_done } : row),
   }));
-  const resetDemo = () => {
-    if (!window.confirm('Vrati početne demo podatke? Sve lokalne izmjene će biti obrisane.')) return;
-    setData(createStarterData());
-    showNotice('Početni demo podaci su vraćeni.');
-  };
-
   return (
-    <div className="app-shell local-app-shell">
+    <div className="app-shell local-app-shell" style={{ '--purple': familyColor, '--purple-dark': familyColor } as CSSProperties}>
       <aside className="sidebar">
-        <Brand />
-        <div className="sidebar-family"><div className="family-avatar"><Home size={18} /></div><div><span>Lokalni primjer</span><strong>{demoHousehold.name}</strong></div></div>
+        <Brand logo={familyLogo} />
+        <div className="sidebar-family"><div className="family-avatar"><Home size={18} /></div><div><span>Porodični prostor</span><strong>{demoHousehold.name}</strong></div></div>
         <nav className="side-nav" aria-label="Glavna navigacija">
           {nav.map((item) => <NavButton key={item.id} item={item} active={tab === item.id} onClick={() => setTab(item.id)} />)}
         </nav>
         <div className="sidebar-bottom">
-          <div className="privacy-note"><span className="privacy-dot" />Demo podaci se čuvaju samo u ovom pregledniku.</div>
-          <div className="local-account"><span className="account-avatar">L</span><span className="account-info"><strong>Lokalni pregled</strong><small>Bez prijave i interneta</small></span></div>
+          <div className="privacy-note"><span className="privacy-dot" />Porodični planer</div>
+          <div className="local-account"><span className="account-avatar">P</span><span className="account-info"><strong>{demoHousehold.name}</strong><small>Porodični prostor</small></span></div>
         </div>
       </aside>
 
       <main className="main-area">
         <header className="mobile-header">
-          <Brand compact />
-          <span className="mobile-local-badge">LOKALNO</span>
+          <Brand compact logo={familyLogo} />
+          <span className="mobile-local-badge" aria-hidden="true" />
         </header>
         <div className="content-wrap">
           <div className="page-topline">
-            <div><p className="eyebrow">{formatDate(todayISO())} · LOKALNI PREGLED</p><h1>{tabTitle(tab)}</h1></div>
-            {tab !== 'family' && <button className="button button-primary top-add" onClick={() => setDialog({ kind: tab === 'shopping' ? 'shopping' : tab === 'tasks' ? 'task' : 'appointment' })}><Plus size={18} />{tab === 'shopping' ? 'Dodaj namirnicu' : tab === 'tasks' ? 'Novi zadatak' : 'Novi termin'}</button>}
+            <div><p className="eyebrow">{formatDate(todayISO())}</p><h1>{tabTitle(tab)}</h1></div>
+            {tab !== 'home' && tab !== 'family' && tab !== 'settings' && <button className="button button-primary top-add" onClick={() => setDialog({ kind: tab === 'shopping' ? 'shopping' : tab === 'tasks' ? 'task' : 'appointment' })}><Plus size={18} />{tab === 'shopping' ? 'Dodaj namirnicu' : tab === 'tasks' ? 'Novi zadatak' : 'Novi termin'}</button>}
           </div>
-          <div className="local-mode-banner"><span className="local-mode-icon"><AlertCircle size={18} /></span><div><strong>Radi lokalno — bez Supabase povezivanja</strong><span>Možeš sve isprobati. Promjene se čuvaju samo u ovom pregledniku i ne sinhronizuju se s drugim uređajima.</span></div><span className="local-pill">DEMO</span></div>
+          {tab === 'home' && <div className="local-mode-banner"><span className="local-mode-icon"><AlertCircle size={18} /></span><div><strong>Lokalni pregled</strong><span>Podaci iz ovog lokalnog prikaza ostaju u ovom pregledniku. Kada se aplikacija otvori s Supabase postavkama, podaci se dijele online.</span></div></div>}
           {notice && <div className="toast"><CheckCircle2 size={17} />{notice}</div>}
-          {tab === 'home' && <HomeView household={demoHousehold} appointments={appointments.slice(0, 3)} items={openItems} tasks={pendingTasks} memberName={memberName} onNavigate={setTab} onAdd={(kind) => setDialog({ kind })} />}
+          {tab === 'home' && <HomeView appointments={appointments.slice(0, 3)} items={openItems} tasks={pendingTasks} memberName={memberName} onNavigate={setTab} onAdd={(kind) => setDialog({ kind })} />}
           {tab === 'calendar' && <CalendarView appointments={appointments} memberName={memberName} onAdd={() => setDialog({ kind: 'appointment' })} onEdit={(entry) => setDialog({ kind: 'appointment', entry })} onDelete={(id) => deleteEntry('appointment', id)} />}
           {tab === 'shopping' && <ShoppingView items={items} onAdd={() => setDialog({ kind: 'shopping' })} onEdit={(entry) => setDialog({ kind: 'shopping', entry })} onDelete={(id) => deleteEntry('shopping', id)} onToggle={toggleShopping} />}
           {tab === 'tasks' && <TasksView tasks={tasks} memberName={memberName} onAdd={() => setDialog({ kind: 'task' })} onEdit={(entry) => setDialog({ kind: 'task', entry })} onDelete={(id) => deleteEntry('task', id)} onToggle={toggleTask} />}
-          {tab === 'family' && <LocalFamilyView data={data} onReset={resetDemo} />}
+          {tab === 'family' && <LocalFamilyView data={data} />}
+          {tab === 'settings' && <SettingsView logo={familyLogo} color={familyColor} email="Lokalni pregled" onLogo={setFamilyLogo} onColor={setFamilyColor} onFamily={() => setTab('family')} />}
         </div>
       </main>
 
@@ -524,25 +529,23 @@ function LocalDemoApp() {
   );
 }
 
-function LocalFamilyView({ data, onReset }: { data: DemoData; onReset: () => void }) {
+function LocalFamilyView({ data }: { data: DemoData }) {
   return <div className="family-page">
-    <section className="family-hero"><div className="family-hero-icon"><Users size={24} /></div><div><span className="eyebrow">Demo prostor</span><h2>{demoHousehold.name}</h2><p>Ovo je lokalni prikaz za isprobavanje izgleda i funkcija aplikacije.</p></div></section>
+    <section className="family-hero"><div className="family-hero-icon"><Users size={24} /></div><div><span className="eyebrow">Porodični prostor</span><h2>{demoHousehold.name}</h2><p>Članovi i zajednički porodični planovi.</p></div></section>
     <div className="family-columns">
-      <section className="surface-card family-members-card"><div className="section-head"><div><h3>Primjer članova</h3><p>Ova imena su samo demo podaci.</p></div></div>
-        <div className="member-list">{data.members.map((member, index) => <div className="member-row" key={member.id}><span className={'member-avatar member-color-' + (index % 4)}>{member.name.slice(0, 1).toUpperCase()}</span><div><strong>{member.name}</strong><span>{member.role === 'owner' ? 'Vlasnik demo prostora' : 'Član porodice'}</span></div>{member.role === 'owner' && <span className="member-badge">DEMO</span>}</div>)}</div>
+      <section className="surface-card family-members-card"><div className="section-head"><div><h3>Članovi porodice</h3><p>Osobe u ovom prostoru.</p></div></div>
+        <div className="member-list">{data.members.map((member, index) => <div className="member-row" key={member.id}><span className={'member-avatar member-color-' + (index % 4)}>{member.name.slice(0, 1).toUpperCase()}</span><div><strong>{member.name}</strong><span>{member.role === 'owner' ? 'Vlasnik prostora' : 'Član porodice'}</span></div></div>)}</div>
       </section>
-      <section className="surface-card invite-card local-info-card"><span className="invite-icon"><Home size={20} /></span><h3>Kako radi ovaj pregled?</h3><p>Ne trebaš praviti račun niti povezivati Supabase. Dodaj i mijenjaj stavke, termine i zadatke da vidiš kako aplikacija radi.</p><div className="local-info-box"><strong>Samo na ovom uređaju</strong><span>Podaci se čuvaju u pregledniku ovog računara. Drugi uređaji ih ne vide.</span></div><button className="button button-quiet reset-demo-button" onClick={onReset}><RefreshCw size={16} />Vrati početne demo podatke</button></section>
     </div>
-    <div className="family-data-note"><span className="privacy-dot" /><div><strong>Za kasnije</strong><p>Kada budeš zadovoljan izgledom i funkcijama, možemo dodati online prijavu i sinhronizaciju za članove porodice.</p></div></div>
   </div>;
 }
 
 function tabTitle(tab: Tab) {
-  return ({ home: 'Dobar dan!', calendar: 'Porodični termini', shopping: 'Lista za kupovinu', tasks: 'Zadaci', family: 'Naša porodica' })[tab];
+  return ({ home: 'Dobar dan!', calendar: 'Porodični termini', shopping: 'Lista za kupovinu', tasks: 'Zadaci', family: 'Naša porodica', settings: 'Postavke porodice' })[tab];
 }
 
-function Brand({ compact = false }: { compact?: boolean }) {
-  return <div className={'brand' + (compact ? ' brand-compact' : '')}><div className="brand-mark"><span className="brand-heart">♥</span><span className="brand-person brand-person-one" /><span className="brand-person brand-person-two" /></div><span>Zajedno</span></div>;
+function Brand({ compact = false, logo = '' }: { compact?: boolean; logo?: string }) {
+  return <div className={'brand' + (compact ? ' brand-compact' : '')}>{logo ? <img className="brand-logo" src={logo} alt="Porodični logo" /> : <div className="brand-mark"><span className="brand-heart">♥</span><span className="brand-person brand-person-one" /><span className="brand-person brand-person-two" /></div>}<span>Zajedno</span></div>;
 }
 
 function NavButton({ item, active, onClick, compact = false }: { item: typeof nav[number]; active: boolean; onClick: () => void; compact?: boolean }) {
@@ -629,29 +632,22 @@ function FamilySetup({ onCreate, onJoin, error }: { onCreate: (name: string, dis
   </div>;
 }
 
-function HomeView({ household, appointments, items, tasks, memberName, onNavigate, onAdd }: {
-  household: Household; appointments: Appointment[]; items: ShoppingItem[]; tasks: Task[];
+function HomeView({ appointments, items, tasks, memberName, onNavigate, onAdd }: {
+  appointments: Appointment[]; items: ShoppingItem[]; tasks: Task[];
   memberName: (id: string | null) => string; onNavigate: (tab: Tab) => void; onAdd: (kind: EntryKind) => void;
 }) {
-  const firstName = new Date().getHours() < 12 ? 'Dobro jutro' : new Date().getHours() < 18 ? 'Dobar dan' : 'Dobro veče';
   return <div className="home-view">
-    <section className="welcome-card"><div className="welcome-decoration deco-one" /><div className="welcome-decoration deco-two" /><div className="welcome-text"><span className="welcome-kicker"><Sparkles size={15} />Dobrodošli u {household.name}</span><h2>{firstName}!</h2><p>Sve porodične obaveze, pregledno na jednom mjestu.</p></div><div className="welcome-art"><div className="art-sun" /><div className="art-house"><div className="art-roof" /><div className="art-body"><div className="art-door" /><div className="art-window" /></div></div><div className="art-plant" /></div></section>
-    <div className="summary-grid">
-      <button className="summary-card" onClick={() => onNavigate('calendar')}><div className="summary-top"><span className="summary-icon lavender"><CalendarDays size={19} /></span><ChevronRight size={17} /></div><strong>{appointments.length}</strong><span>predstojeća termina</span></button>
-      <button className="summary-card" onClick={() => onNavigate('shopping')}><div className="summary-top"><span className="summary-icon peach"><ShoppingBasket size={19} /></span><ChevronRight size={17} /></div><strong>{items.length}</strong><span>stavki za kupovinu</span></button>
-      <button className="summary-card" onClick={() => onNavigate('tasks')}><div className="summary-top"><span className="summary-icon mint"><ClipboardList size={19} /></span><ChevronRight size={17} /></div><strong>{tasks.length}</strong><span>otvorenih zadataka</span></button>
-    </div>
+    <section className="welcome-card"><div className="welcome-decoration deco-one" /><div className="welcome-decoration deco-two" /><div className="welcome-text"><h2>Dobar dan!</h2><p>Sve porodične obaveze, pregledno na jednom mjestu.</p></div><div className="welcome-family-art" aria-hidden="true"><div className="welcome-calendar-art"><span>porodični planer</span><strong>✓</strong><i /><i /><i /><i /><b><CalendarDays size={28} /></b></div><Sparkles className="welcome-art-spark" size={27} /></div></section>
     <div className="dashboard-grid">
       <section className="surface-card"><CardHeading icon={<CalendarDays size={18} />} title="Sljedeći termini" action="Svi termini" onAction={() => onNavigate('calendar')} />
         {appointments.length ? <div className="mini-list">{appointments.slice(0, 3).map((item) => <div className="mini-row" key={item.id}><DateTile date={item.starts_on} /><div className="mini-copy"><strong>{item.title}</strong><span>{item.starts_at || 'Vrijeme nije navedeno'}{memberName(item.assigned_to) ? ' · ' + memberName(item.assigned_to) : ''}</span></div></div>)}</div> : <EmptyState icon={<CalendarDays size={19} />} title="Još nema termina" text="Dodaj termin da ga svi u porodici mogu vidjeti." action="Dodaj termin" onClick={() => onAdd('appointment')} />}
       </section>
       <section className="surface-card"><CardHeading icon={<ShoppingBasket size={18} />} title="Za kupovinu" action="Otvori listu" onAction={() => onNavigate('shopping')} />
-        {items.length ? <div className="mini-list">{items.slice(0, 4).map((item) => <div className="shopping-mini" key={item.id}><span className="check-dot" /><span>{item.name}</span>{item.quantity && <small>{item.quantity}</small>}</div>)}</div> : <EmptyState icon={<ShoppingBasket size={19} />} title="Lista je prazna" text="Dodajte namirnice koje trebate." action="Dodaj stavku" onClick={() => onAdd('shopping')} />}
+        {items.length ? <div className="mini-list">{items.slice(0, 3).map((item) => <div className="shopping-mini" key={item.id}><span className="check-dot" /><span>{item.name}</span>{item.quantity && <small>{item.quantity}</small>}</div>)}</div> : <EmptyState icon={<ShoppingBasket size={19} />} title="Lista je prazna" text="Dodajte namirnice koje trebate." action="Dodaj stavku" onClick={() => onAdd('shopping')} />}
       </section>
       <section className="surface-card"><CardHeading icon={<ClipboardList size={18} />} title="Otvoreni zadaci" action="Svi zadaci" onAction={() => onNavigate('tasks')} />
-        {tasks.length ? <div className="mini-list">{tasks.slice(0, 4).map((task) => <div className="task-mini" key={task.id}><span className="task-check"><Circle size={18} /></span><div><strong>{task.title}</strong><span>{task.due_on ? 'Rok ' + formatDate(task.due_on) : 'Bez roka'}{memberName(task.assigned_to) ? ' · ' + memberName(task.assigned_to) : ''}</span></div></div>)}</div> : <EmptyState icon={<CheckCircle2 size={19} />} title="Sve je završeno" text="Nema otvorenih zadataka." action="Dodaj zadatak" onClick={() => onAdd('task')} />}
+        {tasks.length ? <div className="mini-list">{tasks.slice(0, 3).map((task) => <div className="task-mini" key={task.id}><span className="task-check"><Circle size={18} /></span><div><strong>{task.title}</strong><span>{task.due_on ? 'Rok ' + formatDate(task.due_on) : 'Bez roka'}{memberName(task.assigned_to) ? ' · ' + memberName(task.assigned_to) : ''}</span></div></div>)}</div> : <EmptyState icon={<CheckCircle2 size={19} />} title="Sve je završeno" text="Nema otvorenih zadataka." action="Dodaj zadatak" onClick={() => onAdd('task')} />}
       </section>
-      <section className="quick-card"><span className="quick-mark"><Sparkles size={17} /></span><h3>Mali dogovori,<br />manje stresa.</h3><p>Dodaj novu stavku i svi je mogu vidjeti.</p><div className="quick-actions"><button onClick={() => onAdd('appointment')}><Plus size={15} />Termin</button><button onClick={() => onAdd('task')}><Plus size={15} />Zadatak</button></div></section>
     </div>
   </div>;
 }
@@ -662,7 +658,8 @@ function CardHeading({ icon, title, action, onAction }: { icon: ReactNode; title
 
 function DateTile({ date }: { date: string }) {
   const d = new Date(date + 'T12:00:00');
-  return <div className="date-tile"><span>{d.toLocaleDateString('bs-BA', { month: 'short' }).replace('.', '')}</span><strong>{d.getDate()}</strong></div>;
+  const months = ['jan', 'feb', 'mar', 'apr', 'maj', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
+  return <div className="date-tile"><span>{months[d.getMonth()]}</span><strong>{d.getDate()}</strong></div>;
 }
 
 function EmptyState({ icon, title, text, action, onClick }: { icon: ReactNode; title: string; text: string; action?: string; onClick?: () => void }) {
@@ -686,13 +683,14 @@ function CalendarView({ appointments, memberName, onAdd, onEdit, onDelete }: {
   const selectedEvents = dateAppointments(selectedDate).sort((a,b) => (a.starts_at || '').localeCompare(b.starts_at || ''));
   const monthEvents = appointments.filter((event) => event.starts_on <= dateKey(dayCount) && (event.ends_on || event.starts_on) >= dateKey(1));
   const weekdays = ['Pon', 'Uto', 'Sri', 'Čet', 'Pet', 'Sub', 'Ned'];
+  const monthNames = ['januar', 'februar', 'mart', 'april', 'maj', 'juni', 'juli', 'august', 'septembar', 'oktobar', 'novembar', 'decembar'];
   const shiftMonth = (amount: number) => setMonth((current) => new Date(current.getFullYear(), current.getMonth() + amount, 1));
   return <section className="surface-card list-page">
     <div className="calendar-heading"><div><span className="eyebrow">Porodični planovi</span><h2>Kalendar</h2><p>{monthEvents.length} {monthEvents.length === 1 ? 'termin u ovom mjesecu' : 'termina u ovom mjesecu'}</p></div><button className="button button-primary" onClick={onAdd}><Plus size={17} />Dodaj termin</button></div>
-    <div className="calendar-panel"><div className="calendar-month-bar"><button className="icon-button" onClick={() => shiftMonth(-1)} aria-label="Prethodni mjesec"><ChevronLeft size={19} /></button><strong>{month.toLocaleDateString('bs-BA', { month: 'long', year: 'numeric' })}</strong><button className="icon-button" onClick={() => shiftMonth(1)} aria-label="Sljedeći mjesec"><ChevronRight size={19} /></button><button className="calendar-today" onClick={() => { const now = new Date(); setMonth(new Date(now.getFullYear(), now.getMonth(), 1)); setSelectedDate(todayISO()); }}>Danas</button></div>
+    <div className="calendar-panel"><div className="calendar-month-bar"><button className="icon-button" onClick={() => shiftMonth(-1)} aria-label="Prethodni mjesec"><ChevronLeft size={19} /></button><strong>{monthNames[month.getMonth()]} {month.getFullYear()}.</strong><button className="icon-button" onClick={() => shiftMonth(1)} aria-label="Sljedeći mjesec"><ChevronRight size={19} /></button><button className="calendar-today" onClick={() => { const now = new Date(); setMonth(new Date(now.getFullYear(), now.getMonth(), 1)); setSelectedDate(todayISO()); }}>Danas</button></div>
       <div className="calendar-grid">{weekdays.map((day) => <span className="calendar-weekday" key={day}>{day}</span>)}{Array.from({ length: firstDay }, (_, index) => <span className="calendar-blank" key={'blank-' + index} />)}{Array.from({ length: dayCount }, (_, index) => { const day = index + 1; const key = dateKey(day); const events = dateAppointments(key); return <button key={key} className={'calendar-day' + (key === selectedDate ? ' selected' : '') + (key === todayISO() ? ' is-today' : '')} onClick={() => setSelectedDate(key)} aria-label={`${day} ${month.toLocaleDateString('bs-BA', { month: 'long' })}, ${events.length} termina`}><span>{day}</span>{events.length > 0 && <i className="calendar-dots">{events.slice(0, 3).map((event) => <b key={event.id} />)}</i>}</button>; })}{Array.from({ length: (7 - ((firstDay + dayCount) % 7)) % 7 }, (_, index) => <span className="calendar-blank" key={'tail-' + index} />)}</div>
     </div>
-    <div className="selected-date-heading"><div><strong>{new Date(selectedDate + 'T12:00:00').toLocaleDateString('bs-BA', { weekday: 'long', day: 'numeric', month: 'long' })}</strong><span>{selectedEvents.length ? `${selectedEvents.length} ${selectedEvents.length === 1 ? 'termin' : 'termina'}` : 'Nema termina'}</span></div><button className="calendar-today" onClick={onAdd}><Plus size={15} />Dodaj</button></div>
+    <div className="selected-date-heading"><div><strong>{formatDate(selectedDate)}</strong><span>{selectedEvents.length ? `${selectedEvents.length} ${selectedEvents.length === 1 ? 'termin' : 'termina'}` : 'Nema termina'}</span></div><button className="calendar-today" onClick={onAdd}><Plus size={15} />Dodaj</button></div>
     {selectedEvents.length ? <div className="event-list">{selectedEvents.map((event) => <article className="event-row" key={event.id}><DateTile date={event.starts_on} /><div className="event-info"><strong>{event.title}</strong><span><Clock3 size={14} />{event.starts_at || 'Vrijeme nije navedeno'}{event.ends_on && event.ends_on !== event.starts_on ? ` · do ${formatDate(event.ends_on)}` : ''}{memberName(event.assigned_to) ? ' · ' + memberName(event.assigned_to) : ''}</span></div><div className="row-actions"><button onClick={() => onEdit(event)} aria-label="Uredi termin"><Pencil size={16} /></button><button onClick={() => onDelete(event.id)} aria-label="Obriši termin"><Trash2 size={16} /></button></div></article>)}</div> : <EmptyState icon={<CalendarDays size={21} />} title="Nema termina za ovaj dan" text="Izaberi drugi dan ili dodaj novi termin." action="Dodaj termin" onClick={onAdd} />}
   </section>;
 }
@@ -746,7 +744,34 @@ function FamilyView({ household, members, email, onSignOut, onRefresh }: {
       </section>
       <section className="surface-card invite-card"><span className="invite-icon"><Mail size={20} /></span><h3>Pozovi člana porodice</h3><p>Podijeli ovaj kod samo s osobom koju želiš dodati. Kod omogućava pristup zajedničkim podacima.</p><div className="invite-code"><code>{household.invite_code}</code><button onClick={() => void copy()} aria-label="Kopiraj pozivni kod">{copied ? <Check size={17} /> : <Copy size={17} />}</button></div><div className="invite-helper">{copied ? 'Kod je kopiran.' : 'Druga osoba napravi račun i unese ovaj kod.'}</div><div className="invite-privacy"><AlertCircle size={15} />Pozivni kod je pristup vašem prostoru. Dijeli ga samo privatno.</div></section>
     </div>
-    <div className="family-data-note"><span className="privacy-dot" /><div><strong>Podaci vašeg prostora</strong><p>Aplikacija čuva samo termine, zadatke, stavke za kupovinu i imena članova. Fotografije, lokacija i dokumenti se ne čuvaju.</p></div></div>
+  </div>;
+}
+
+function SettingsView({ logo, color, email, onLogo, onColor, onFamily, onSignOut }: { logo: string; color: string; email: string; onLogo: (value: string) => void; onColor: (value: string) => void; onFamily: () => void; onSignOut?: () => void }) {
+  const [message, setMessage] = useState('');
+  const saveLogo = (file?: File) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) { setMessage('Izaberi sliku u JPG, PNG ili WebP formatu.'); return; }
+    if (file.size > 2 * 1024 * 1024) { setMessage('Slika treba biti manja od 2 MB.'); return; }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const value = String(reader.result || '');
+      try { localStorage.setItem('zajedno-family-logo', value); onLogo(value); setMessage('Logo je sačuvan u ovom pregledniku.'); }
+      catch { setMessage('Slika je prevelika za lokalno čuvanje. Probaj manju sliku.'); }
+    };
+    reader.readAsDataURL(file);
+  };
+  const setTheme = (value: string) => { localStorage.setItem('zajedno-family-color', value); onColor(value); };
+  return <div className="settings-page">
+    <section className="settings-hero"><div className="settings-hero-copy"><span>VAŠ ZAJEDNIČKI PROSTOR</span><h2>Porodični planovi,<br />na vaš način.</h2><p>Uredi izgled i osnovne postavke svog planera.</p></div><div className="settings-hero-art">{logo ? <img src={logo} alt="" /> : <div className="settings-hero-mark"><Users size={37} /></div>}</div><i className="settings-orb settings-orb-one" /><i className="settings-orb settings-orb-two" /></section>
+    <section className="settings-group"><h3>Porodični prostor</h3><div className="settings-list-card"><button className="settings-menu-row" onClick={onFamily}><span className="settings-row-icon"><Users size={19} /></span><span className="settings-row-copy"><strong>Članovi porodice</strong><span>Pregled članova i pozivni kod</span></span><ChevronRight size={18} /></button></div></section>
+    <section className="settings-group"><h3>Izgled aplikacije</h3><div className="settings-list-card">
+      <div className="settings-menu-row settings-upload-row"><span className="settings-row-icon"><ImagePlus size={19} /></span><span className="settings-row-copy"><strong>Logo porodice</strong><span>Dodaj ili promijeni sliku</span></span>{logo && <img className="settings-logo-preview" src={logo} alt="Trenutni logo" />}<label className="settings-upload button button-quiet">Promijeni<input type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => saveLogo(event.target.files?.[0])} /></label>{logo !== defaultFamilyLogo && <button className="settings-remove" onClick={() => { localStorage.removeItem('zajedno-family-logo'); onLogo(defaultFamilyLogo); setMessage('Podrazumijevani logo je vraćen.'); }}>Vrati</button>}</div>
+      <div className="settings-menu-row settings-color-row"><span className="settings-row-icon"><Palette size={19} /></span><span className="settings-row-copy"><strong>Boja aplikacije</strong><span>Izaberi glavnu boju</span></span><div className="color-options">{['#7958d8','#7252a8','#3f82a6','#419775','#d47a65'].map((value) => <button key={value} className={'color-swatch' + (color === value ? ' chosen' : '')} style={{ backgroundColor: value }} onClick={() => setTheme(value)} aria-label={`Izaberi boju ${value}`} />)}</div></div>
+    </div></section>
+    <section className="settings-group"><h3>Račun i aplikacija</h3><div className="settings-list-card"><div className="settings-menu-row"><span className="settings-row-icon"><Mail size={19} /></span><span className="settings-row-copy"><strong>Prijavljeni račun</strong><span>{email}</span></span></div><div className="settings-menu-row settings-about-row"><span className="settings-row-icon"><Sparkles size={19} /></span><span className="settings-row-copy"><strong>O aplikaciji</strong><span>Porodični planer za termine, kupovinu i zadatke.</span></span></div>{onSignOut && <button className="settings-menu-row settings-logout-row" onClick={onSignOut}><span className="settings-row-icon"><LogOut size={19} /></span><span className="settings-row-copy"><strong>Odjava</strong><span>Odjavi se sa svog računa</span></span><ChevronRight size={18} /></button>}</div></section>
+    {message && <div className="settings-message"><CheckCircle2 size={16} />{message}</div>}
+    <div className="settings-note"><AlertCircle size={16} /><span>Logo i boja se za sada čuvaju u ovom pregledniku. Zajedničko podešavanje za sve uređaje možemo povezati nakon što dodamo ta polja u bazu.</span></div>
   </div>;
 }
 
